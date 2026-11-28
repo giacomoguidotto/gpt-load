@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { KeyRound, Layers2, TriangleAlert, UserRound, Waypoints } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { accessKeysKey, getAccessKeys, type AccessKeyRow } from '@modern/api/access-keys'
@@ -113,6 +113,7 @@ usePageRefresh({
 const channels = computed(() => {
   const result = new Map<string, { id: string; pools: MapPool[] }>()
   for (const pool of map.value?.pools ?? []) {
+    if (pinnedSet.value && !pinnedSet.value.pools.has(pool.id)) continue
     const entry = result.get(pool.group.channelID) ?? { id: pool.group.channelID, pools: [] }
     entry.pools.push(pool)
     result.set(pool.group.channelID, entry)
@@ -131,6 +132,23 @@ const accountsByPool = computed(() => {
 const hovered = ref<Focus | null>(null)
 const pinned = ref<Focus | null>(null)
 const focus = computed(() => hovered.value ?? pinned.value)
+// A click narrows the map to the picked item and what it connects to; the
+// rest is hidden until the pick is cleared.
+const pinnedSet = computed(() => (map.value ? focusSet(map.value, pinned.value) : null))
+const shownUsers = computed(() =>
+  (map.value?.users ?? []).filter((user) => !pinnedSet.value || pinnedSet.value.users.has(user.id)),
+)
+const pinnedName = computed(() => {
+  const target = pinned.value
+  const value = map.value
+  if (!target || !value) return ''
+  if (target.kind === 'user')
+    return value.users.find((user) => user.id === target.id)?.key.name ?? ''
+  if (target.kind === 'pool')
+    return value.pools.find((pool) => pool.id === target.id)?.group.name ?? ''
+  return value.accounts.find((account) => account.key === target.key)?.source.credential.label ?? ''
+})
+const intro = ref<HTMLElement>()
 const connected = computed(() => (map.value ? focusSet(map.value, focus.value) : null))
 
 function sameFocus(a: Focus | null, b: Focus): boolean {
@@ -139,6 +157,13 @@ function sameFocus(a: Focus | null, b: Focus): boolean {
 }
 function toggle(target: Focus): void {
   pinned.value = sameFocus(pinned.value, target) ? null : target
+  // Hiding the rest shortens the page; bring the narrowed map and its
+  // "show everyone" control back into view.
+  void nextTick(() => {
+    const top = intro.value?.getBoundingClientRect().top
+    if (top !== undefined && top < 0)
+      intro.value?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  })
 }
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') pinned.value = null
@@ -272,11 +297,14 @@ const failureIsServer = computed(
 
 <template>
   <div class="modern-access-map">
-    <header class="modern-access-map-intro">
+    <header ref="intro" class="modern-access-map-intro">
       <p>{{ t('accessMap.intro') }}</p>
       <div class="modern-access-map-hint">
-        <span>{{ t('accessMap.hint') }}</span>
-        <AppButton v-if="pinned" size="sm" variant="ghost" @click="pinned = null">{{
+        <span v-if="pinned && pinnedName" class="modern-access-map-showing">{{
+          t('accessMap.showingOnly', { name: pinnedName })
+        }}</span>
+        <span v-else>{{ t('accessMap.hint') }}</span>
+        <AppButton v-if="pinned" size="sm" variant="outline" @click="pinned = null">{{
           t('accessMap.clearFocus')
         }}</AppButton>
       </div>
@@ -358,7 +386,7 @@ const failureIsServer = computed(
             <span>{{ t('accessMap.columnHints.users') }}</span>
           </div>
           <AppPressable
-            v-for="(user, index) in map.users"
+            v-for="(user, index) in shownUsers"
             :key="user.id"
             class="modern-access-map-card modern-access-map-user"
             :class="[
@@ -606,6 +634,11 @@ const failureIsServer = computed(
   align-items: center;
   gap: var(--modern-space-3);
   min-height: var(--modern-control-sm);
+}
+.modern-access-map-showing {
+  color: var(--modern-text);
+  font-weight: var(--modern-weight-medium);
+  animation: modern-rise var(--modern-motion-medium) var(--modern-motion-ease-out) both;
 }
 
 /* Summary tiles */
