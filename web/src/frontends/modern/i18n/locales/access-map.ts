@@ -1,6 +1,4 @@
 export const zhCN = {
-  intro: '谁能使用哪些分组与账号，以及按当前速度额度还能用多久。',
-  hint: '悬停或点选用户、分组或账号，查看它们之间的关系。',
   clearFocus: '显示全部',
   showingOnly: '仅显示 {name} 及其关联项',
   columns: { users: '用户', pools: '分组', accounts: '账号' },
@@ -55,9 +53,6 @@ export const zhCN = {
 }
 
 export const enUS: typeof zhCN = {
-  intro:
-    'Who can use which pools and accounts, and how long their quota lasts at the current pace.',
-  hint: 'Hover over or select a user, pool or account to trace what it connects to.',
   clearFocus: 'Show everyone',
   showingOnly: 'Showing only {name} and what it connects to',
   columns: { users: 'Users', pools: 'Pools', accounts: 'Accounts' },
@@ -112,9 +107,6 @@ export const enUS: typeof zhCN = {
 }
 
 export const jaJP: typeof zhCN = {
-  intro:
-    '誰がどのグループとアカウントを使えるか、現在のペースでクォータがどれだけ持つかを表示します。',
-  hint: 'ユーザー、グループ、アカウントにカーソルを合わせるか選択すると、つながりを確認できます。',
   clearFocus: 'すべて表示',
   showingOnly: '{name} とそのつながりのみ表示中',
   columns: { users: 'ユーザー', pools: 'グループ', accounts: 'アカウント' },
