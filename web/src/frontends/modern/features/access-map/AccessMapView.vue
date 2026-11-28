@@ -146,7 +146,8 @@ const pinnedName = computed(() => {
     return value.users.find((user) => user.id === target.id)?.key.name ?? ''
   if (target.kind === 'pool')
     return value.pools.find((pool) => pool.id === target.id)?.group.name ?? ''
-  return value.accounts.find((account) => account.key === target.key)?.source.credential.label ?? ''
+  const account = value.accounts.find((item) => item.key === target.key)
+  return account ? accountName(account) : ''
 })
 const intro = ref<HTMLElement>()
 const connected = computed(() => (map.value ? focusSet(map.value, focus.value) : null))
@@ -160,6 +161,12 @@ function toggle(target: Focus): void {
   // Hiding the rest shortens the page; bring the narrowed map and its
   // "show everyone" control back into view.
   void nextTick(() => {
+    if (pinned.value?.kind === 'account') {
+      document
+        .querySelector(`[data-account="${CSS.escape(pinned.value.key)}"]`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return
+    }
     const top = intro.value?.getBoundingClientRect().top
     if (top !== undefined && top < 0)
       intro.value?.scrollIntoView({ block: 'start', behavior: 'smooth' })
@@ -286,6 +293,12 @@ function windowDetail(window: MapWindow): string {
   }
   return parts.join(' · ')
 }
+// The map is for admins working out who uses what, so accounts show their
+// full email rather than the masked form used elsewhere.
+function accountName(account: MapAccount): string {
+  const credential = account.source.credential
+  return credential.name.trim() || credential.account || credential.label
+}
 function initials(name: string): string {
   const words = name.trim().split(/\s+/u).filter(Boolean)
   return (words.length > 1 ? words[0]![0]! + words[1]![0]! : name.slice(0, 2)).toUpperCase()
@@ -297,17 +310,13 @@ const failureIsServer = computed(
 
 <template>
   <div class="modern-access-map">
-    <header ref="intro" class="modern-access-map-intro">
-      <p>{{ t('accessMap.intro') }}</p>
-      <div class="modern-access-map-hint">
-        <span v-if="pinned && pinnedName" class="modern-access-map-showing">{{
-          t('accessMap.showingOnly', { name: pinnedName })
-        }}</span>
-        <span v-else>{{ t('accessMap.hint') }}</span>
-        <AppButton v-if="pinned" size="sm" variant="outline" @click="pinned = null">{{
-          t('accessMap.clearFocus')
-        }}</AppButton>
-      </div>
+    <header v-if="pinned && pinnedName" ref="intro" class="modern-access-map-hint">
+      <span class="modern-access-map-showing">{{
+        t('accessMap.showingOnly', { name: pinnedName })
+      }}</span>
+      <AppButton size="sm" variant="outline" @click="pinned = null">{{
+        t('accessMap.clearFocus')
+      }}</AppButton>
     </header>
 
     <AppCollectionState
@@ -353,10 +362,11 @@ const failureIsServer = computed(
         <AppPressable
           v-if="summary.next"
           class="modern-access-map-stat modern-access-map-stat--next"
+          :pressed="sameFocus(pinned, { kind: 'account', key: summary.next.account.key })"
           @click="toggle({ kind: 'account', key: summary.next.account.key })"
         >
           <span>{{ t('accessMap.summary.next') }}</span>
-          <strong>{{ summary.next.account.source.credential.label }}</strong>
+          <strong>{{ accountName(summary.next.account) }}</strong>
           <em>{{
             summary.next.at <= now
               ? t('accessMap.runway.runsOutNow')
@@ -537,6 +547,7 @@ const failureIsServer = computed(
                 >
                   <AppPressable
                     class="modern-access-map-account"
+                    :data-account="account.key"
                     :class="[
                       accountState(account.key),
                       `runway-${account.runway.kind}`,
@@ -555,7 +566,7 @@ const failureIsServer = computed(
                         aria-hidden="true"
                       />
                       <strong class="modern-access-map-account-name">{{
-                        account.source.credential.label
+                        accountName(account)
                       }}</strong>
                       <AppBadge
                         v-if="account.source.credential.observation?.plan"
@@ -618,16 +629,6 @@ const failureIsServer = computed(
   display: grid;
   gap: var(--modern-space-5);
   padding: var(--modern-page-toolbar-top) 0 var(--modern-content-bottom);
-}
-.modern-access-map-intro {
-  display: grid;
-  gap: var(--modern-space-1);
-  color: var(--modern-muted);
-  font-size: var(--modern-font-size-secondary);
-}
-.modern-access-map-intro > p {
-  color: var(--modern-text);
-  font-size: var(--modern-font-size-body);
 }
 .modern-access-map-hint {
   display: flex;
