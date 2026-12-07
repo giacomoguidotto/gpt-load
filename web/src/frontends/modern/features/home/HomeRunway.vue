@@ -24,7 +24,7 @@ defineExpose({ refetch: () => capacity.refetch() })
 
 const map = computed(() =>
   capacity.data.value
-    ? buildAccessMap([...props.groups.values()], [], capacity.data.value.accounts)
+    ? buildAccessMap([...props.groups.values()], [], capacity.data.value)
     : undefined,
 )
 const metered = computed(
