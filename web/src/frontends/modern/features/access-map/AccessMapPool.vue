@@ -192,9 +192,6 @@ watch(
       <AppBadge v-if="!pool.group.enabled" tone="neutral" size="xs">{{
         t('accessMap.pool.paused')
       }}</AppBadge>
-      <span class="modern-map-chip" :class="`tone-${format.runwayTone(pool.runway)}`">{{
-        format.runwayText(pool.runway)
-      }}</span>
       <RouterLink v-if="!readOnly" class="modern-map-pool-open" :to="`/groups/${pool.id}`"
         >{{ t('accessMap.pool.open') }}<AppIcon :icon="ArrowUpRight" size="xs"
       /></RouterLink>
@@ -292,9 +289,6 @@ watch(
             size="xs"
             >{{ account.source.credential.observation.plan }}</AppBadge
           >
-          <span class="modern-map-chip" :class="`tone-${format.runwayTone(account.runway)}`">{{
-            format.runwayText(account.runway)
-          }}</span>
         </span>
         <span class="modern-map-num" role="cell">{{ account.source.credential.priority }}</span>
         <span class="modern-map-windows" role="cell">
@@ -317,7 +311,9 @@ watch(
                 :class="`tone-${window.forecast?.exhausted ? 'danger' : format.remainingTone(window.remaining)}`"
                 ><span :style="{ '--fill': (window.remaining ?? 0) / 100 }"
               /></span>
-              <span class="modern-map-num">{{ format.percent(window.remaining) }}</span>
+              <span class="modern-map-num">{{
+                t('accessMap.account.left', { percent: format.percent(window.remaining) })
+              }}</span>
               <span class="modern-map-muted">{{ format.resetIn(window) }}</span>
             </span>
           </AppTooltip>
@@ -327,7 +323,12 @@ watch(
             ? format.percent(account.projection.shareNext24h * 100)
             : '—'
         }}</span>
-        <span class="modern-map-muted" role="cell">{{ outlook(account) }}</span>
+        <span
+          class="modern-map-outlook"
+          :class="`tone-${account.serving ? 'neutral' : format.runwayTone(account.runway)}`"
+          role="cell"
+          >{{ outlook(account) || format.runwayText(account.runway) }}</span
+        >
       </AppPressable>
     </div>
   </article>
@@ -431,7 +432,7 @@ watch(
   align-items: center;
   gap: var(--modern-space-1);
   border: var(--modern-line-width) solid var(--modern-border);
-  border-radius: var(--modern-radius-round);
+  border-radius: var(--modern-radius-control);
   padding: var(--modern-space-1) var(--modern-space-2);
   color: var(--modern-text);
   transition: border-color var(--modern-motion-fast) var(--modern-motion-ease-out);
@@ -499,10 +500,15 @@ watch(
 .modern-map-window {
   display: grid;
   grid-template-columns:
-    minmax(var(--modern-space-12), auto) minmax(0, 1fr) var(--modern-space-10)
-    minmax(0, auto);
+    calc(var(--modern-space-12) * 1.5) minmax(var(--modern-space-8), 1fr)
+    calc(var(--modern-space-12) * 1.5) calc(var(--modern-space-12) * 2);
   align-items: center;
   gap: var(--modern-space-2);
+  white-space: nowrap;
+}
+.modern-map-window > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .modern-map-window-label {
   color: var(--modern-muted);
@@ -511,17 +517,16 @@ watch(
 .modern-map-meter {
   overflow: hidden;
   height: var(--modern-space-1);
-  border-radius: var(--modern-radius-round);
+  border-radius: var(--modern-line-width);
   background: var(--modern-border);
 }
 .modern-map-meter > span {
   display: block;
+  width: calc(var(--fill) * 100%);
   height: 100%;
-  transform: scaleX(var(--fill));
-  transform-origin: left;
   border-radius: inherit;
   background: currentColor;
-  transition: transform var(--modern-motion-slow) var(--modern-motion-ease-out);
+  transition: width var(--modern-motion-slow) var(--modern-motion-ease-out);
 }
 .modern-map-meter.tone-success {
   color: var(--modern-status-success);
@@ -541,6 +546,12 @@ watch(
   text-align: right;
 }
 .modern-map-muted {
+  color: var(--modern-muted);
+}
+.modern-map-outlook {
+  font-size: var(--modern-font-size-small);
+}
+.modern-map-outlook.tone-neutral {
   color: var(--modern-muted);
 }
 .modern-map-dot {
