@@ -30,6 +30,7 @@ type CapacityAccountResponse struct {
 type CapacityResponse struct {
 	ObservedAtMS int64                     `json:"observed_at_ms"`
 	Accounts     []CapacityAccountResponse `json:"accounts"`
+	Pools        []PoolForecast            `json:"pools"`
 }
 
 func (s *Server) handleCapacity(c *gin.Context) {
@@ -71,7 +72,8 @@ func (s *Service) Capacity(ctx context.Context, visible func(groupID uint) bool)
 	if err != nil {
 		return CapacityResponse{}, err
 	}
-	result := CapacityResponse{ObservedAtMS: nowMS, Accounts: []CapacityAccountResponse{}}
+	result := CapacityResponse{ObservedAtMS: nowMS, Accounts: []CapacityAccountResponse{}, Pools: []PoolForecast{}}
+	inputs := []poolSimulationInput{}
 	for _, group := range groups {
 		if !visible(group.ID) {
 			continue
@@ -81,6 +83,29 @@ func (s *Service) Capacity(ctx context.Context, visible func(groupID uint) bool)
 			return CapacityResponse{}, err
 		}
 		result.Accounts = append(result.Accounts, accounts...)
+
+		poolCost, credentialCost, err := s.poolHourlyCost(ctx, group.ID, nowMS)
+		if err != nil {
+			return CapacityResponse{}, err
+		}
+		input := poolSimulationInput{groupID: group.ID, channel: group.ChannelID}
+		input.profile = buildDemandProfile(poolCost, nowMS)
+		input.trend = demandTrend(input.profile, poolCost, nowMS)
+		for _, account := range accounts {
+			simulated, plan := simulationAccount(account.Credential, credentialCost[account.Credential.CredentialID], nowMS)
+			input.accounts = append(input.accounts, simulated)
+			input.plans = append(input.plans, plan)
+		}
+		if !group.Enabled {
+			for index := range input.accounts {
+				input.accounts[index].Offline = true
+			}
+		}
+		inputs = append(inputs, input)
+	}
+	borrowCalibration(inputs)
+	for _, input := range inputs {
+		result.Pools = append(result.Pools, simulatePool(input.groupID, nowMS, input.accounts, input.profile, input.trend))
 	}
 	return result, nil
 }
