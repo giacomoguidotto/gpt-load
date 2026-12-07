@@ -9,16 +9,13 @@ export const zhCN = {
     keys: '/ 搜索 · ↑↓ 切换 · Esc 返回',
   },
   overview: {
+    users: '用户',
+    usersHelp: '每位用户可用的分组，以及按平常用量能撑多久。选择用户查看预测详情。',
     attention: '{count} 个分组本周内会不够用 | {count} 个分组本周内会不够用',
     allCovered: '按平常用量，所有分组都能撑过本周',
     help: '预测按每个分组近两周的每小时用量规律，模拟账号在额度用尽与重置之间的切换。点选左侧的用户、分组或账号查看详情。',
   },
   summary: {
-    users: '活跃用户',
-    covered: '本周够用的分组',
-    outNow: '{count} 个已用尽 | {count} 个已用尽',
-    accounts: '当前可用账号',
-    next: '最先不够用的分组',
     nextNone: '按平常用量，本周所有分组都够用',
   },
   short: { lasts: '本周够用', runsOut: '{time} 后用尽', exhaustedUntil: '{time} 后恢复' },
@@ -82,6 +79,7 @@ export const zhCN = {
     nobody: '没有用户',
   },
   account: {
+    left: '剩余 {percent}',
     resetsIn: '{time} 后重置',
     resetPassed: '已重置，等待刷新',
     pace: '每小时 {percent}',
@@ -108,16 +106,14 @@ export const enUS: typeof zhCN = {
     keys: '/ search · ↑↓ move · Esc back',
   },
   overview: {
+    users: 'Users',
+    usersHelp:
+      "Each user's pools and how long they last at the usual pace. Pick a user to see the forecast.",
     attention: '{count} pool runs short this week | {count} pools run short this week',
     allCovered: 'Every pool lasts the week at its usual pace',
     help: "Forecasts replay each pool's hourly usage pattern from the last two weeks, moving traffic between accounts as they run out and reset. Pick a user, pool or account on the left for details.",
   },
   summary: {
-    users: 'Active users',
-    covered: 'Pools covered this week',
-    outNow: '{count} out now | {count} out now',
-    accounts: 'Accounts available now',
-    next: 'First pool to run short',
     nextNone: 'Every pool lasts the week at its usual pace',
   },
   short: { lasts: 'All week', runsOut: 'Out in {time}', exhaustedUntil: 'Out · back {time}' },
@@ -182,6 +178,7 @@ export const enUS: typeof zhCN = {
     nobody: 'Nobody',
   },
   account: {
+    left: '{percent} left',
     resetsIn: 'resets in {time}',
     resetPassed: 'Reset, waiting for refresh',
     pace: '{percent} per hour',
@@ -208,16 +205,14 @@ export const jaJP: typeof zhCN = {
     keys: '/ 検索 · ↑↓ 移動 · Esc 戻る',
   },
   overview: {
+    users: 'ユーザー',
+    usersHelp:
+      '各ユーザーが使えるグループと、通常のペースでどれだけ持つか。ユーザーを選ぶと予測を表示します。',
     attention: '今週中に不足するグループ: {count}',
     allCovered: 'いつものペースなら、すべてのグループが今週もちます',
     help: '各グループの過去 2 週間の時間帯別の使用パターンを再現し、アカウントの使い切りとリセットに合わせて利用を切り替えて予測します。左のユーザー、グループ、アカウントを選ぶと詳細を表示します。',
   },
   summary: {
-    users: 'アクティブユーザー',
-    covered: '今週もつグループ',
-    outNow: '{count} 件が使い切り',
-    accounts: '現在利用できるアカウント',
-    next: '最初に不足するグループ',
     nextNone: 'いつものペースなら、今週すべてのグループがもちます',
   },
   short: { lasts: '今週もつ', runsOut: 'あと {time}', exhaustedUntil: '{time} 後に復帰' },
@@ -281,6 +276,7 @@ export const jaJP: typeof zhCN = {
     nobody: 'なし',
   },
   account: {
+    left: '残り {percent}',
     resetsIn: '{time} 後にリセット',
     resetPassed: 'リセット済み、更新待ち',
     pace: '1 時間あたり {percent}',

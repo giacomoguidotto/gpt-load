@@ -173,7 +173,7 @@ const isSelected = (kind: 'user' | 'pool' | 'account', id: string | number) => {
   return value.account.key === id
 }
 
-const tab = ref<'pools' | 'users'>('pools')
+const tab = ref<'pools' | 'users'>('users')
 watch(
   readOnly,
   (value) => {
@@ -243,25 +243,18 @@ function onKeydown(event: KeyboardEvent): void {
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
-const summary = computed(() => {
-  const value = map.value
-  if (!value) return undefined
-  const metered = value.pools.filter(
-    (pool) => pool.runway.kind !== 'offline' && pool.runway.kind !== 'unmetered',
-  )
-  return {
-    users: value.users.filter((user) => user.key.status === 'active' && !user.key.expired).length,
-    covered: metered.filter((pool) => pool.runway.kind === 'lasts').length,
-    metered: metered.length,
-    out: metered.filter((pool) => pool.runway.kind === 'exhausted').length,
-    accounts: value.accounts.filter((account) => account.serving).length,
-    accountsTotal: value.accounts.length,
-    next: value.nextPoolShort,
-  }
-})
 // With nothing selected, the pools that will not last the week come first.
 const attention = computed(() =>
   pools.value.filter((pool) => pool.runway.kind === 'runs-out' || pool.runway.kind === 'exhausted'),
+)
+
+// Users see their own outlook first: whose pools run short soonest.
+const userUrgency = (user: MapUser) =>
+  Math.min(Infinity, ...userPools(user).map((pool) => runwayUrgency(pool.runway)))
+const overviewUsers = computed(() =>
+  users.value
+    .filter((user) => user.key.status === 'active' && !user.key.expired)
+    .sort((a, b) => userUrgency(a) - userUrgency(b) || a.key.name.localeCompare(b.key.name)),
 )
 
 function initials(name: string): string {
@@ -306,44 +299,6 @@ function userPools(user: MapUser): MapPool[] {
       :icon="Waypoints"
     />
     <template v-else>
-      <section v-if="summary" class="modern-map-summary">
-        <div v-if="!readOnly" class="modern-map-stat">
-          <span>{{ t('accessMap.summary.users') }}</span>
-          <strong>{{ summary.users }}</strong>
-        </div>
-        <div class="modern-map-stat">
-          <span>{{ t('accessMap.summary.covered') }}</span>
-          <strong
-            >{{ summary.covered }}<small>/{{ summary.metered }}</small></strong
-          >
-          <em v-if="summary.out" class="tone-danger">{{
-            t('accessMap.summary.outNow', { count: summary.out }, summary.out)
-          }}</em>
-        </div>
-        <div class="modern-map-stat">
-          <span>{{ t('accessMap.summary.accounts') }}</span>
-          <strong
-            >{{ summary.accounts }}<small>/{{ summary.accountsTotal }}</small></strong
-          >
-        </div>
-        <AppPressable
-          v-if="summary.next"
-          class="modern-map-stat modern-map-stat--next"
-          :pressed="isSelected('pool', summary.next.pool.id)"
-          @click="selectPool(summary.next.pool.id)"
-        >
-          <span>{{ t('accessMap.summary.next') }}</span>
-          <strong
-            >{{ summary.next.pool.group.name }} · {{ summary.next.pool.group.channelName }}</strong
-          >
-          <em>{{ format.runwayText(summary.next.pool.runway) }}</em>
-        </AppPressable>
-        <div v-else class="modern-map-stat modern-map-stat--next">
-          <span>{{ t('accessMap.summary.next') }}</span>
-          <em>{{ t('accessMap.summary.nextNone') }}</em>
-        </div>
-      </section>
-
       <div class="modern-map-layout">
         <aside class="modern-map-nav" :aria-label="t('accessMap.nav.label')">
           <AppTextField
@@ -362,8 +317,8 @@ function userPools(user: MapUser): MapPool[] {
             :label="t('accessMap.nav.label')"
             size="sm"
             :options="[
-              { value: 'pools', label: t('accessMap.columns.pools'), count: map.pools.length },
               { value: 'users', label: t('accessMap.columns.users'), count: map.users.length },
+              { value: 'pools', label: t('accessMap.columns.pools'), count: map.pools.length },
             ]"
           />
 
@@ -573,6 +528,41 @@ function userPools(user: MapUser): MapPool[] {
             />
           </template>
 
+          <template v-else-if="!readOnly">
+            <h2 class="modern-map-detail-title">{{ t('accessMap.overview.users') }}</h2>
+            <p class="modern-map-muted">{{ t('accessMap.overview.usersHelp') }}</p>
+            <div class="modern-map-people">
+              <AppPressable
+                v-for="(user, index) in overviewUsers"
+                :key="user.id"
+                class="modern-map-person"
+                :style="{ '--i': index }"
+                @click="selectUser(user.id)"
+              >
+                <span class="modern-map-person-head">
+                  <span class="modern-map-avatar">{{ initials(user.key.name) }}</span>
+                  <strong>{{ user.key.name }}</strong>
+                </span>
+                <span v-if="!userPools(user).length" class="modern-map-muted">{{
+                  t('accessMap.user.noPools')
+                }}</span>
+                <span v-for="pool in userPools(user)" :key="pool.id" class="modern-map-person-pool">
+                  <AppChannelIcon
+                    :icon="pool.group.channelIcon"
+                    :name="pool.group.channelName"
+                    size="sm"
+                  />
+                  <span class="modern-map-person-pool-name"
+                    >{{ pool.group.name }} · {{ pool.group.channelName }}</span
+                  >
+                  <span :class="`tone-${format.runwayTone(pool.runway)}`">{{
+                    format.runwayShort(pool.runway)
+                  }}</span>
+                </span>
+              </AppPressable>
+            </div>
+          </template>
+
           <template v-else>
             <h2 class="modern-map-detail-title">
               {{
@@ -604,65 +594,6 @@ function userPools(user: MapUser): MapPool[] {
   display: grid;
   gap: var(--modern-space-5);
   padding: var(--modern-page-toolbar-top) 0 var(--modern-content-bottom);
-}
-
-.modern-map-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--modern-space-3);
-}
-.modern-map-stat {
-  display: grid;
-  align-content: start;
-  gap: var(--modern-space-1);
-  border: var(--modern-line-width) solid var(--modern-border);
-  border-radius: var(--modern-radius-panel);
-  background: var(--modern-surface);
-  padding: var(--modern-space-3) var(--modern-space-4);
-  color: var(--modern-muted);
-  font: inherit;
-  font-size: var(--modern-font-size-small);
-  text-align: left;
-  animation: modern-rise var(--modern-motion-slow) var(--modern-motion-ease-out) both;
-}
-.modern-map-stat strong {
-  color: var(--modern-text);
-  font-size: var(--modern-font-size-title);
-  font-weight: var(--modern-weight-semibold);
-  line-height: var(--modern-leading-title);
-  font-variant-numeric: tabular-nums;
-}
-.modern-map-stat small {
-  color: var(--modern-muted);
-  font-size: var(--modern-font-size-section);
-  font-weight: var(--modern-weight-regular);
-}
-.modern-map-stat em {
-  font-style: normal;
-}
-.modern-map-stat--next {
-  background: var(--modern-key-card-tint);
-  border-color: var(--modern-tooltip-border);
-}
-.modern-map-stat--next.modern-pressable {
-  cursor: pointer;
-  transition:
-    transform var(--modern-motion-medium) var(--modern-motion-ease-spring),
-    box-shadow var(--modern-motion-medium) var(--modern-motion-ease-out);
-}
-.modern-map-stat--next.modern-pressable:hover {
-  transform: translateY(var(--modern-motion-lift));
-  box-shadow: var(--modern-shadow-lift);
-}
-.modern-map-stat--next strong {
-  overflow: hidden;
-  font-size: var(--modern-font-size-section);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.modern-map-stat--next em {
-  color: var(--modern-accent);
-  font-weight: var(--modern-weight-medium);
 }
 
 .modern-map-layout {
@@ -807,6 +738,54 @@ function userPools(user: MapUser): MapPool[] {
   margin: 0;
   font-size: var(--modern-font-size-section);
   font-weight: var(--modern-weight-semibold);
+}
+.modern-map-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: var(--modern-space-3);
+}
+.modern-map-person {
+  display: grid;
+  align-content: start;
+  gap: var(--modern-space-2);
+  border: var(--modern-line-width) solid var(--modern-border);
+  border-radius: var(--modern-radius-panel);
+  background: var(--modern-surface);
+  padding: var(--modern-space-3) var(--modern-space-4);
+  color: var(--modern-text);
+  text-align: left;
+  animation: modern-rise var(--modern-motion-slow) var(--modern-motion-ease-out) both;
+  animation-delay: calc(var(--i, 0) * var(--modern-motion-stagger));
+  transition: border-color var(--modern-motion-fast) var(--modern-motion-ease-out);
+}
+.modern-map-person:hover {
+  border-color: var(--modern-accent);
+}
+.modern-map-person-head {
+  display: flex;
+  align-items: center;
+  gap: var(--modern-space-2);
+  min-width: 0;
+}
+.modern-map-person-head strong {
+  overflow: hidden;
+  font-size: var(--modern-font-size-small);
+  font-weight: var(--modern-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modern-map-person-pool {
+  display: flex;
+  align-items: center;
+  gap: var(--modern-space-2);
+  font-size: var(--modern-font-size-caption);
+  white-space: nowrap;
+}
+.modern-map-person-pool-name {
+  flex: 1;
+  overflow: hidden;
+  color: var(--modern-muted);
+  text-overflow: ellipsis;
 }
 .modern-map-muted {
   margin: 0;
