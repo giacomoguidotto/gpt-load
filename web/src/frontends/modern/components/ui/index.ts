@@ -44,6 +44,7 @@ export { default as AppTooltip } from './AppTooltip.vue'
 export { default as AppLinkLayer } from './AppLinkLayer.vue'
 export { default as AppPressable } from './AppPressable.vue'
 export { default as AppStackedBars } from './AppStackedBars.vue'
+export { default as AppForecastChart } from './AppForecastChart.vue'
 export type {
   AppLink,
   ButtonVariant,

@@ -1,5 +1,11 @@
 import type { AccessKeyRow } from '@modern/api/access-keys'
-import type { CapacityAccount, QuotaForecast } from '@modern/api/capacity'
+import type {
+  AccountProjection,
+  Capacity,
+  CapacityAccount,
+  PoolForecast,
+  QuotaForecast,
+} from '@modern/api/capacity'
 import type { CredentialQuota } from '@modern/api/credential-observation'
 import type { GroupRow } from '@modern/api/groups'
 import { quotaRemaining, sortedQuotaWindows } from '@modern/features/groups/credential-presentation'
@@ -7,14 +13,14 @@ import { quotaRemaining, sortedQuotaWindows } from '@modern/features/groups/cred
 /**
  * How long something keeps serving:
  * - `lasts`: every limit it reports holds until its next reset.
- * - `runs-out`: at the current pace it runs out at `at`.
+ * - `runs-out`: it runs out at `at`, and is back at `backAt` when known.
  * - `exhausted`: out now; `at` is when it comes back, if known.
  * - `offline`: disabled, blocked or signed out; it serves nothing.
  * - `unmetered`: it reports no quota (for example a plain API key).
  */
 export type Runway =
   | { kind: 'lasts' }
-  | { kind: 'runs-out'; at: number }
+  | { kind: 'runs-out'; at: number; backAt?: number | null }
   | { kind: 'exhausted'; at: number | null }
   | { kind: 'offline' }
   | { kind: 'unmetered' }
@@ -35,6 +41,10 @@ export interface MapAccount {
   /** Percent left in the tightest account-wide window. */
   remaining?: number
   runway: Runway
+  /** The pool simulation's view of this account, when the server has one. */
+  projection?: AccountProjection
+  /** The account serves traffic right now. */
+  serving: boolean
 }
 
 export interface MapPool {
@@ -45,6 +55,7 @@ export interface MapPool {
   remaining?: number
   runway: Runway
   available: number
+  forecast?: PoolForecast
 }
 
 export interface MapChannelRunway {
@@ -68,7 +79,7 @@ export interface AccessMap {
   users: MapUser[]
   pools: MapPool[]
   accounts: MapAccount[]
-  nextToRunOut?: { account: MapAccount; at: number }
+  nextPoolShort?: { pool: MapPool; at: number }
 }
 
 export const accountKey = (poolId: number, credentialId: number) => `${poolId}:${credentialId}`
@@ -130,6 +141,39 @@ export function combinedRunway(runways: Runway[]): Runway {
   }
 }
 
+/**
+ * The pool simulation already accounts for load moving between accounts and
+ * windows resetting, so its projection replaces the account's own pace.
+ */
+function projectedRunway(base: Runway, projection: AccountProjection | undefined): Runway {
+  if (!projection || base.kind === 'offline' || base.kind === 'unmetered') return base
+  if (base.kind === 'exhausted') return { kind: 'exhausted', at: projection.returnsAt ?? base.at }
+  if (projection.exhaustsAt === null) return { kind: 'lasts' }
+  return {
+    kind: 'runs-out',
+    at: projection.exhaustsAt,
+    backAt:
+      projection.returnsAt !== null && projection.returnsAt > projection.exhaustsAt
+        ? projection.returnsAt
+        : null,
+  }
+}
+
+export function poolRunway(forecast: PoolForecast): Runway {
+  switch (forecast.status) {
+    case 'lasts':
+      return { kind: 'lasts' }
+    case 'runs_out':
+      return { kind: 'runs-out', at: forecast.outageStart!, backAt: forecast.outageEnd }
+    case 'out':
+      return { kind: 'exhausted', at: forecast.outageEnd }
+    case 'unmetered':
+      return { kind: 'unmetered' }
+    case 'offline':
+      return { kind: 'offline' }
+  }
+}
+
 function averageRemaining(accounts: MapAccount[]): number | undefined {
   const values = accounts
     .filter((account) => account.runway.kind !== 'offline')
@@ -144,9 +188,18 @@ const isAvailable = (account: MapAccount) =>
 export function buildAccessMap(
   groups: GroupRow[],
   keys: AccessKeyRow[],
-  capacity: CapacityAccount[],
+  capacity: Pick<Capacity, 'accounts' | 'pools'>,
 ): AccessMap {
-  const accounts = capacity.map((source): MapAccount => {
+  const forecasts = new Map(capacity.pools.map((forecast) => [forecast.groupId, forecast]))
+  const projections = new Map(
+    capacity.pools.flatMap((forecast) =>
+      forecast.accounts.map((projection) => [
+        accountKey(forecast.groupId, projection.credentialId),
+        projection,
+      ]),
+    ),
+  )
+  const accounts = capacity.accounts.map((source): MapAccount => {
     const forecasts = new Map(source.forecasts.map((forecast) => [forecast.windowId, forecast]))
     const windows = sortedQuotaWindows(source.credential.observation?.windows ?? [])
       .filter((quota) => quota.unit === 'percent')
@@ -161,14 +214,19 @@ export function buildAccessMap(
     const accountWide = windows
       .filter((window) => window.quota.scope === 'account' && window.remaining !== undefined)
       .map((window) => window.remaining!)
+    const key = accountKey(source.groupId, source.credential.id)
+    const base = accountRunway(source, windows)
+    const projection = projections.get(key)
     return {
-      key: accountKey(source.groupId, source.credential.id),
+      key,
       id: source.credential.id,
       poolId: source.groupId,
       source,
       windows,
       remaining: accountWide.length ? Math.min(...accountWide) : undefined,
-      runway: accountRunway(source, windows),
+      runway: projectedRunway(base, projection),
+      projection,
+      serving: base.kind !== 'offline' && base.kind !== 'exhausted',
     }
   })
 
@@ -177,6 +235,12 @@ export function buildAccessMap(
     accountsByPool.set(account.poolId, [...(accountsByPool.get(account.poolId) ?? []), account])
   }
 
+  const poolRunways = new Map<number, Runway>()
+  for (const group of groups) {
+    const forecast = forecasts.get(group.id)
+    if (forecast)
+      poolRunways.set(group.id, group.enabled ? poolRunway(forecast) : { kind: 'offline' })
+  }
   const users = keys.map((key): MapUser => {
     const allPools = key.filters.groups.length === 0
     const poolIds = allPools
@@ -184,6 +248,16 @@ export function buildAccessMap(
       : groups.filter((group) => key.filters.groups.includes(group.id)).map((group) => group.id)
     const channels = new Map<string, MapAccount[]>()
     const channelGroups = new Map<string, GroupRow>()
+    const poolsOfChannel = (channelId: string) =>
+      groups.filter(
+        (group) => group.channelID === channelId && group.enabled && poolIds.includes(group.id),
+      )
+    // A user's pools on one channel fail over to each other, so they last
+    // as long as the longest-lasting of them.
+    const channelRunway = (channelPools: GroupRow[], reachable: MapAccount[]): Runway =>
+      channelPools.every((group) => poolRunways.has(group.id))
+        ? combinedRunway(channelPools.map((group) => poolRunways.get(group.id)!))
+        : combinedRunway(reachable.map((account) => account.runway))
     for (const group of groups) {
       if (!poolIds.includes(group.id) || !group.enabled) continue
       channelGroups.set(group.channelID, group)
@@ -205,7 +279,7 @@ export function buildAccessMap(
           channelIcon: group.channelIcon,
           available: reachable.filter(isAvailable).length,
           total: reachable.length,
-          runway: combinedRunway(reachable.map((account) => account.runway)),
+          runway: channelRunway(poolsOfChannel(channelId), reachable),
         }
       }),
     }
@@ -219,21 +293,62 @@ export function buildAccessMap(
       accountKeys: members.map((account) => account.key),
       userIds: users.filter((user) => user.poolIds.includes(group.id)).map((user) => user.id),
       remaining: averageRemaining(members),
-      runway: group.enabled
-        ? combinedRunway(members.map((account) => account.runway))
-        : { kind: 'offline' },
+      runway: !group.enabled
+        ? { kind: 'offline' }
+        : (poolRunways.get(group.id) ?? combinedRunway(members.map((account) => account.runway))),
       available: members.filter(isAvailable).length,
+      forecast: forecasts.get(group.id),
     }
   })
 
-  let nextToRunOut: AccessMap['nextToRunOut']
-  for (const account of accounts) {
-    if (account.runway.kind !== 'runs-out') continue
-    if (!nextToRunOut || account.runway.at < nextToRunOut.at) {
-      nextToRunOut = { account, at: account.runway.at }
+  let nextPoolShort: AccessMap['nextPoolShort']
+  for (const pool of pools) {
+    if (pool.runway.kind !== 'runs-out') continue
+    if (!nextPoolShort || pool.runway.at < nextPoolShort.at) {
+      nextPoolShort = { pool, at: pool.runway.at }
     }
   }
-  return { users, pools, accounts, nextToRunOut }
+  return { users, pools, accounts, nextPoolShort }
+}
+
+/** Lower sorts first: out now, then the soonest to run short, then the rest. */
+export function runwayUrgency(runway: Runway): number {
+  switch (runway.kind) {
+    case 'exhausted':
+      return -1
+    case 'runs-out':
+      return runway.at
+    case 'lasts':
+      return Number.MAX_SAFE_INTEGER - 3
+    case 'unmetered':
+      return Number.MAX_SAFE_INTEGER - 2
+    case 'offline':
+      return Number.MAX_SAFE_INTEGER - 1
+  }
+}
+
+export interface SearchResult {
+  users: MapUser[]
+  pools: MapPool[]
+  accounts: MapAccount[]
+}
+
+export function accountName(account: MapAccount): string {
+  const credential = account.source.credential
+  return credential.name.trim() || credential.account || credential.label
+}
+
+/** Case-insensitive match on user names and keys, pool names and channels, and account names. */
+export function searchAccessMap(map: AccessMap, query: string): SearchResult {
+  const needle = query.trim().toLowerCase()
+  const has = (...values: string[]) => values.some((value) => value.toLowerCase().includes(needle))
+  return {
+    users: map.users.filter((user) => has(user.key.name, user.key.masked_key)),
+    pools: map.pools.filter((pool) => has(pool.group.name, pool.group.channelName)),
+    accounts: map.accounts.filter((account) =>
+      has(accountName(account), account.source.credential.mask),
+    ),
+  }
 }
 
 export type Focus =
