@@ -537,7 +537,7 @@ func (r *Runtime) prepare(spec execution.AttemptSpec, stream bool) (preparedAtte
 	if spec.ClientProtocol == protocol.Rerank {
 		return prepareRerank(spec, resolved, provider, directKey, secrets)
 	}
-	if spec.ClientProtocol == protocol.Decisions || spec.ClientProtocol == protocol.GeminiDecisions {
+	if spec.ClientProtocol == protocol.Decisions || spec.ClientProtocol == protocol.GeminiDecisions || spec.ClientProtocol == protocol.OpenAIDecisions {
 		return prepareDecisions(spec, resolved, provider, directKey, secrets)
 	}
 	if spec.ClientProtocol == protocol.AudioSpeech {
@@ -848,11 +848,12 @@ func (r *Runtime) prepare(spec execution.AttemptSpec, stream bool) (preparedAtte
 			failure := notSentUnaryFailure(execution.ErrorKindInvalidRequest, "invalid compatible channel target")
 			return preparedAttempt{}, &failure
 		}
+		// OpenRouter 只在 Unfiltered 时补充 /v1/models 不含的向量与决策模型目录。
 		return preparedAttempt{
 			provider:          provider,
 			mode:              mode,
 			upstreamProtocol:  upstreamProtocol,
-			listModelsRequest: &schemas.BifrostListModelsRequest{Provider: provider},
+			listModelsRequest: &schemas.BifrostListModelsRequest{Provider: provider, Unfiltered: provider == schemas.OpenRouter},
 			typedURL:          typedURL,
 			clientProtocol:    spec.ClientProtocol,
 			directKey:         directKey,
@@ -1069,7 +1070,7 @@ func supportedRequestShape(spec execution.AttemptSpec, stream bool) bool {
 			return false
 		}
 		switch spec.ClientProtocol {
-		case protocol.OpenAICompletions, protocol.OpenAIResponses, protocol.OpenAIEmbeddings, protocol.Rerank, protocol.Decisions,
+		case protocol.OpenAICompletions, protocol.OpenAIResponses, protocol.OpenAIEmbeddings, protocol.OpenAIDecisions, protocol.Rerank, protocol.Decisions,
 			protocol.Anthropic, protocol.Gemini, protocol.GeminiEmbeddings, protocol.GeminiDecisions:
 			return true
 		default:
@@ -1120,6 +1121,9 @@ func supportedRequestShape(spec execution.AttemptSpec, stream bool) bool {
 		return !stream && spec.RouteMode == execution.RouteNative && spec.Operation == execution.OperationDecisionsCreate && spec.Method == http.MethodPost && spec.Path == "/v1/systemone"
 	case protocol.GeminiDecisions:
 		return !stream && spec.RouteMode == execution.RouteNative && spec.Operation == execution.OperationDecisionsCreate && spec.Method == http.MethodPost && spec.Path == "/v1beta/decisions"
+	case protocol.OpenAIDecisions:
+		return !stream && (spec.RouteMode == execution.RouteNative || spec.RouteMode == execution.RouteConverted) &&
+			spec.Operation == execution.OperationDecisionsCreate && spec.Method == http.MethodPost && spec.Path == "/v1/decisions"
 	case protocol.AudioSpeech:
 		return audioSpeechRequestShape(spec)
 	case protocol.Mistral:

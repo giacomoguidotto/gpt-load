@@ -435,7 +435,7 @@ async function refresh(): Promise<void> {
           : undefined,
         usageIDs.value.length && !readOnly.value ? usage.refetch() : undefined,
         queryClient.invalidateQueries({
-          queryKey: ['modern', 'group-model-names'],
+          queryKey: ['modern', 'group-models'],
           refetchType: 'active',
         }),
       ])

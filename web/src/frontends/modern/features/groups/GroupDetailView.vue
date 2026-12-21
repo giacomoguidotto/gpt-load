@@ -100,6 +100,9 @@ const models = useQuery(
     enabled: Boolean(group.value) && !readOnly.value,
   })),
 )
+const upstreamCount = computed(
+  () => models.data.value && new Set(models.data.value.map((model) => model.id)).size,
+)
 const usage = useQuery(
   computed(() => ({
     queryKey: ['modern', 'group-overview-usage', id.value],
@@ -213,7 +216,6 @@ async function groupDeleted(): Promise<void> {
   for (const key of [
     'group-settings',
     'group-models',
-    'group-model-names',
     'group-credentials',
     'credential-detail',
     'credential-trends',
@@ -407,7 +409,7 @@ useMessageSource(() =>
               class="modern-group-settings-link"
               @click="panel = 'models'"
               ><span>{{ t('groupDetail.modelsAndAliases') }}</span
-              ><small>{{ n(models.data.value?.length ?? group.modelCount) }}</small
+              ><small>{{ n(upstreamCount ?? group.modelCount) }}</small
               ><AppIcon :icon="ChevronRight" size="sm"
             /></AppButton>
             <AppButton
