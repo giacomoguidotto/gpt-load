@@ -34,12 +34,14 @@ func redactOutboundRequest(c *requestredact.Compiled, clientProtocol protocol.Pr
 	if request == nil || len(request.Body) == 0 || (c.Empty() && !requestredact.HasSignatureRecord(request.Body)) {
 		return request, nil
 	}
+	c = c.WithBodyLimit(int(bodyLimit))
 	var body []byte
 	var err error
 	mediaType, params, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
 	if mediaType == "multipart/form-data" {
 		body, err = redactMultipart(c, request.Body, params["boundary"], bodyLimit, cipher...)
-	} else if clientProtocol == protocol.Decisions || clientProtocol == protocol.GeminiDecisions {
+	} else if clientProtocol == protocol.Decisions || clientProtocol == protocol.GeminiDecisions ||
+		clientProtocol == protocol.OpenAIDecisions {
 		if len(cipher) != 0 && cipher[0] != nil {
 			body, err = c.ApplyDecisionsWithCipher(request.Body, cipher[0])
 		} else {

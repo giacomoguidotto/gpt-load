@@ -22,6 +22,30 @@ func TestRedactionPreservesOpaqueBlocksAndSignedText(t *testing.T) {
 	}
 }
 
+func TestRedactionBodyLimitIsRequestScoped(t *testing.T) {
+	rules, err := Compile([]Rule{{Pattern: "private", Replacement: "[masked]"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"input":"private"}`)
+	want := `{"input":"[masked]"}`
+	small := rules.WithBodyLimit(len(want) - 1)
+	if _, err := small.Apply(body); !errors.Is(err, ErrContent) {
+		t.Fatalf("oversized JSON after redaction: %v", err)
+	}
+	if _, err := rules.WithBodyLimit(7).Text("private"); !errors.Is(err, ErrContent) {
+		t.Fatalf("oversized text after redaction: %v", err)
+	}
+	for _, c := range []*Compiled{rules, rules.WithBodyLimit(len(want))} {
+		if got, err := c.Apply(body); err != nil || string(got) != want {
+			t.Fatalf("redacted body = %q, err = %v", got, err)
+		}
+	}
+	if _, err := small.Apply(body); !errors.Is(err, ErrContent) {
+		t.Fatalf("another request changed the limit: %v", err)
+	}
+}
+
 func TestRedactionValidationAndLiteralReplacement(t *testing.T) {
 	if _, err := Compile([]Rule{{Pattern: "[", Replacement: ""}}); err == nil {
 		t.Fatal("invalid regex accepted")
@@ -195,6 +219,51 @@ func TestRedactionCoversDecisionsQuestionsNamedLikeFields(t *testing.T) {
 		if err != nil || bytes.Contains(encrypted, []byte("private-value")) {
 			t.Fatalf("encrypt %s: got=%s / %v", name, encrypted, err)
 		}
+	}
+}
+
+func TestOpenAIDecisionsRedactsJSONAndPreservesMedia(t *testing.T) {
+	// 把正文替换成期望值，题名、选项值、JSON 键和图片地址均应保持原样。
+	payload := func(text string) []byte {
+		return []byte(strings.ReplaceAll(`{
+			"model":"public",
+			"input":[
+				{"role":"user","content":[
+					{"type":"input_json","data":{"private-value":"TEXT","body":["TEXT",{"type":"input_image","image_url":"TEXT","signature":"TEXT"}],"n":1.2300}},
+					{"type":"input_image","image_url":"https://cdn.example.com/private-value.jpg"}
+				]},
+				{"type":"custom_tool_call","call_id":"call-1","name":"lookup","input":"TEXT"},
+				{"type":"custom_tool_call_output","call_id":"call-1","output":[
+					{"type":"input_text","text":"TEXT"},
+					{"type":"input_image","image_url":"https://cdn.example.com/private-value.jpg"}
+				]}
+			],
+			"questions":[{"type":"choice","name":"private-value","instructions":[
+				{"type":"input_text","text":"TEXT"},
+				{"type":"input_json","data":[{"metadata":{"role":"TEXT","id":"TEXT"}}]},
+				{"type":"input_image","image_url":"https://cdn.example.com/private-value.jpg"}
+			],"choices":[{"value":"private-value","description":"TEXT"},{"value":"other"}]}]
+		}`, "TEXT", text))
+	}
+	body := payload("private-value")
+	replace, err := Compile([]Rule{{Pattern: "private-value", Replacement: "[VALUE]"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := replace.ApplyDecisions(body); err != nil || !bytes.Equal(got, payload("[VALUE]")) {
+		t.Errorf("replacement = %s, err = %v", got, err)
+	}
+	cipher := syntheticRedactionCipher(t)
+	encrypt, err := Compile([]Rule{{Pattern: "private-value", Mode: ModeEncrypt}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := cipher.EncryptToken("private-value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := encrypt.ApplyDecisionsWithCipher(body, cipher); err != nil || !bytes.Equal(got, payload(token)) {
+		t.Errorf("encryption = %s, err = %v", got, err)
 	}
 }
 
