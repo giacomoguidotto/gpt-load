@@ -15,7 +15,7 @@ import {
 import { useClock } from '@modern/components/ui/clock'
 import { formatRelativeInstant } from '@modern/components/ui/format'
 import { dateFormatter } from '@modern/components/ui/intl-formatters'
-import { credentialStatus, credentialTime } from './credential-presentation'
+import { credentialCardStatus } from './credential-presentation'
 import CredentialCardActions from './CredentialCardActions.vue'
 import CredentialCardFrame from './CredentialCardFrame.vue'
 import CredentialOutcomeSummary from './CredentialOutcomeSummary.vue'
@@ -33,7 +33,7 @@ const props = defineProps<{
   savePriority?: (value: number) => Promise<void>
   readOnly?: boolean
 }>()
-defineEmits<{
+const emit = defineEmits<{
   select: [value: boolean]
   toggle: [value: boolean]
   action: [value: string]
@@ -42,7 +42,16 @@ defineEmits<{
 }>()
 const { t, n, locale } = useI18n()
 const now = useClock()
-const state = computed(() => credentialStatus(props.row))
+const state = computed(() => credentialCardStatus(props.row, now.value, locale.value, t))
+let touchStatus = false
+function onStatusPointerDown(event: PointerEvent): void {
+  touchStatus = event.pointerType === 'touch'
+}
+function onStatusClick(event: MouseEvent): void {
+  // 触屏点按冷却状态只显示恢复时间，诊断仍可从卡片底部打开。
+  if (touchStatus && event.detail !== 0 && state.value.recovery) return
+  emit('action', 'details')
+}
 const testTone = computed(() => {
   switch (props.testState?.state) {
     case 'passed':
@@ -86,9 +95,7 @@ const lastUsedFull = computed(() =>
 )
 const issues = computed(() =>
   [
-    props.row.cooldownUntil
-      ? t('groupDetail.recoversAt', { time: credentialTime(props.row.cooldownUntil, locale.value) })
-      : '',
+    state.value.recovery,
     props.row.failuresInRow
       ? t('credentialCards.consecutiveFailures', { count: n(props.row.failuresInRow) })
       : '',
@@ -129,16 +136,17 @@ const issues = computed(() =>
           @dirty="$emit('nameDirty', $event)"
         />
       </div>
-      <AppTooltip :label="issues || undefined">
+      <AppTooltip :label="issues || undefined" :touchable="!!state.recovery">
         <AppButton
           variant="text"
           size="xs"
           :disabled="disabled"
-          :aria-label="`${t(state.key)} · ${t('credentialCards.diagnosticsAndSettings')}`"
-          @click="$emit('action', 'details')"
+          :aria-label="`${state.label} · ${t('credentialCards.diagnosticsAndSettings')}`"
+          @pointerdown="onStatusPointerDown"
+          @click="onStatusClick"
         >
           <AppBadge :tone="state.tone" variant="plain" size="xs" dot
-            ><AppOverflowText :text="t(state.key)"
+            ><AppOverflowText :text="state.label"
           /></AppBadge>
         </AppButton>
       </AppTooltip>
